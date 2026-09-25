@@ -149,6 +149,17 @@ async function getInvites(env) {
 async function saveInvites(env, list) {
   await env.CONFIG_KV.put(KV.INVITES, JSON.stringify(list));
 }
+// Append a successful-registration record to an invite. Historical uses before this
+// field was introduced cannot be reconstructed from the old aggregate counters.
+async function recordInviteUsage(env, code, { channel, globalId, globalLabel, skuName, email, ip = null }) {
+  const invites = await getInvites(env);
+  const index = invites.findIndex(invite => invite.code === code);
+  if (index === -1) return;
+  const logs = Array.isArray(invites[index].usageLogs) ? invites[index].usageLogs : [];
+  logs.push({ usedAt: Date.now(), channel, globalId, globalLabel, skuName, email, ip });
+  invites[index].usageLogs = logs.slice(-200);
+  await saveInvites(env, invites);
+}
 async function refundInviteUse(env, code, clientIp = null) {
   const invites = await getInvites(env);
   const idx = invites.findIndex(x => x.code === code);
@@ -650,29 +661,71 @@ function adminLayout({ title, content, adminPath, active }) {
 <style>${baseStyles}
 html,body{max-width:100%;overflow-x:hidden;}
 body{background:#f4f5fb;padding:0;margin:0;}
-.nav{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,0.05);padding:14px 22px;display:flex;align-items:center;justify-content:space-between;}
-.nav-left{display:flex;align-items:center;gap:14px;}
+.nav{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,0.05);padding:10px 18px;display:flex;align-items:center;justify-content:space-between;}
+.nav-left{display:flex;align-items:center;gap:10px;}
 .nav a{color:#4b5563;font-weight:600;}
-.tabs{display:flex;gap:10px;}
-.tab{padding:10px 14px;border-radius:10px;background:#f3f4f6;color:#374151;text-decoration:none;font-weight:600;}
+.tabs{display:flex;gap:8px;}
+.tab{padding:8px 12px;border-radius:10px;background:#f3f4f6;color:#374151;text-decoration:none;font-weight:600;}
 .tab.active{background:var(--primary);color:#fff;box-shadow:0 6px 14px rgba(79,70,229,0.18);}
-.container{max-width:1200px;margin:24px auto;padding:0 16px;}
-.section{background:#fff;border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,0.08);padding:24px;margin-bottom:18px;}
+.container{max-width:1200px;margin:16px auto;padding:0 16px;}
+.section{background:#fff;border-radius:16px;box-shadow:0 12px 30px rgba(0,0,0,0.08);padding:18px;margin-bottom:14px;}
 .badge{padding:4px 8px;border-radius:8px;background:#eef2ff;color:#4338ca;font-weight:700;font-size:12px;}
 .table-wrap{overflow-x:auto;}
 input[type=checkbox]{width:16px;height:16px;}
+.section button{padding:9px 11px;font-size:13px;}
+.section input:not([type="checkbox"]),.section select,.section textarea{padding:9px 10px;font-size:13px;}
+.section .table{border-spacing:0 5px;}
+.section .table td{padding:10px;border-radius:10px;}
+.section .tag{padding:3px 8px;margin:1px 3px 1px 0;}
 .modal{position:fixed;top:0;left:0;width:100%;height:100%;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);backdrop-filter:blur(3px);z-index:1000;}
-.modal .dialog{background:#fff;border-radius:16px;padding:20px;min-width:320px;max-width:92vw;max-height:85vh;overflow:auto;box-shadow:0 15px 40px rgba(0,0,0,0.2);animation:fadeInUp .25s;}
-.modal .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
-.modal .footer{display:flex;justify-content:flex-end;gap:10px;margin-top:14px;}
+.modal .dialog{background:#fff;border-radius:16px;padding:16px;min-width:320px;max-width:92vw;max-height:85vh;overflow:auto;box-shadow:0 15px 40px rgba(0,0,0,0.2);animation:fadeInUp .25s;}
+.modal .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.modal .footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
 .modal-close{width:32px;height:32px;padding:0;border-radius:10px;background:#e5e7eb;color:#374151;display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1;}
 .modal-close:hover{background:#d1d5db;transform:none;}
 .btn-ghost{background:#e5e7eb;color:#374151;}
 .btn-danger{background:#d13438;}
 label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
-.pagination{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.pagination{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .page-input{width:90px;}
-.search-box{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.search-box{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;}
+.toolbar>.search-box{margin-left:4px;}
+.search-box input.input-compact{width:220px;flex:0 0 220px;}
+.search-box button{width:auto;flex:0 0 auto;}
+.invite-actions{display:flex;align-items:center;gap:8px;white-space:nowrap;}
+.invite-actions button{width:auto;padding:8px 10px;font-size:12px;box-shadow:0 3px 8px rgba(0,0,0,0.1);}
+.invite-table .invite-center{text-align:center;}
+.invite-table .invite-actions-cell{text-align:right;}
+.invite-table .invite-actions{justify-content:flex-end;}
+.invite-table{table-layout:auto;}
+.invite-table .invite-center{white-space:nowrap;}
+.invite-table th:nth-child(1),.invite-table td:nth-child(1){width:44px;}
+.invite-table th:nth-child(3),.invite-table td:nth-child(3),.invite-table th:nth-child(4),.invite-table td:nth-child(4),.invite-table th:nth-child(5),.invite-table td:nth-child(5){white-space:nowrap;}
+.user-table .user-center,.globals-table .globals-center{text-align:center;}
+.globals-table .globals-actions{text-align:right;}
+.invite-controls{display:flex;align-items:flex-start;justify-content:flex-start;gap:10px;flex-wrap:wrap;margin:2px 0 8px;}
+.invite-control-group{display:inline-flex;width:fit-content;max-width:100%;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 8px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa;}
+.invite-control-group+.invite-control-group{border-left:1px solid #e5e7eb;padding-left:12px;}
+.invite-control-group .label{margin:0;white-space:nowrap;}
+.invite-control-group select,.invite-control-group input{width:auto;flex:0 0 auto;}
+.invite-control-group #searchField,.invite-control-group #iSearchField{width:140px;}
+.invite-control-group #searchText,.invite-control-group #iSearchText{width:200px;}
+.invite-control-group #pageSize,.invite-control-group #pageSizeInvite{width:88px;}
+.invite-control-group #pageInfo,.invite-control-group #pageInfoInvite{white-space:nowrap;}
+.invite-control-group .page-input{width:70px;}
+.invite-control-group button{width:auto;flex:0 0 auto;}
+.user-search-controls{margin-bottom:6px;}
+.user-pagination-controls,.invite-pagination-controls{margin-top:0;}
+.globals-toolbar{align-items:center;}
+.globals-search-box{border-left:1px solid #e5e7eb;padding-left:12px;}
+.invite-sort-select{max-width:180px;}
+.invite-gen-numbers{display:flex;gap:12px;margin:12px 0;}
+.invite-gen-numbers label{flex:1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#374151;}
+.invite-gen-numbers small{font-size:11px;font-weight:400;color:#6b7280;}
+.invite-scope-group{display:flex;align-items:flex-start;gap:12px;margin:8px 0;}
+.invite-scope-title{min-width:120px;padding-top:6px;font-size:13px;color:#374151;}
+.invite-scope-options{display:flex;flex:1;gap:6px 12px;flex-wrap:wrap;}
+.invite-scope-options label.inline{margin:0;white-space:nowrap;}
 
 /* -------- Responsive (mobile) -------- */
 @media (max-width: 720px){
@@ -687,9 +740,26 @@ label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
   .toolbar{gap:8px;}
   .toolbar button{padding:10px 12px;font-size:13px;}
   .toolbar input,.toolbar select{padding:10px 12px;font-size:13px;}
-  .search-box{width:100%;}
+  .search-box{width:100%;flex-wrap:wrap;}
+  .search-box input.input-compact{width:auto;flex:1 1 180px;}
   .pagination{gap:6px;}
   .page-input{width:78px;}
+  .invite-actions{gap:6px;}
+  .invite-actions button{width:auto;padding:8px 9px;font-size:12px;}
+  .invite-table .invite-center,.invite-table .invite-actions-cell{text-align:initial;}
+  .invite-table .invite-actions{justify-content:flex-start;}
+  .user-table .user-center,.globals-table .globals-center,.globals-table .globals-actions{text-align:initial;}
+  .invite-controls{gap:10px;}
+  .invite-control-group{width:100%;flex-wrap:wrap;padding:0;border:0;border-radius:0;background:transparent;}
+  .invite-control-group+.invite-control-group{border-left:0;padding-left:0;}
+  .invite-control-group #searchField,.invite-control-group #iSearchField{width:auto;}
+  .invite-control-group #searchText,.invite-control-group #iSearchText{width:auto;flex:1 1 180px;}
+  .invite-control-group #pageSize,.invite-control-group #pageSizeInvite{width:auto;}
+  .globals-search-box{border-left:0;padding-left:0;margin-left:0;}
+  .invite-gen-numbers{flex-wrap:wrap;gap:10px;}
+  .invite-gen-numbers label{min-width:calc(50% - 5px);}
+  .invite-scope-group{display:block;}
+  .invite-scope-title{display:block;min-width:0;padding:0;margin-bottom:6px;}
 }
 
 /* Responsive tables -> stack rows into cards */
@@ -866,7 +936,8 @@ function renderUsersPage(adminPath) {
     <button id="btnDel" class="btn-danger">🗑️ 批量删除</button>
   </div>
   <div class="toolbar" id="globalFilters"></div>
-  <div class="toolbar search-box">
+  <div class="invite-controls user-search-controls">
+    <div class="invite-control-group">
     <span class="label" style="margin:0;">筛选/搜索：</span>
     <select id="searchField" class="input-compact">
       <option value="displayName">用户名</option>
@@ -877,8 +948,10 @@ function renderUsersPage(adminPath) {
     <input id="searchText" class="input-compact" placeholder="输入关键词，支持模糊">
     <button id="btnSearch" class="btn-ghost">搜索</button>
     <button id="btnClear" class="btn-ghost">清空</button>
+    </div>
   </div>
-  <div class="pagination" style="margin:4px 0;">
+  <div class="invite-controls user-pagination-controls">
+    <div class="invite-control-group">
     <span class="label" style="margin:0;">分页:</span>
     <select id="pageSize">
       <option value="20" selected>20/页</option>
@@ -891,17 +964,18 @@ function renderUsersPage(adminPath) {
     <button id="nextPage">下一页</button>
     <input class="page-input" id="jumpPage" type="number" min="1" placeholder="页码">
     <button id="goPage">跳转</button>
+    </div>
   </div>
   <div id="status" style="color:#107c10;font-weight:700;margin-bottom:6px;"></div>
   <div class="table-wrap">
-    <table class="table" id="userTable">
+    <table class="table user-table" id="userTable">
       <thead>
         <tr>
-          <th><input type="checkbox" id="chkAll"></th>
+          <th class="user-center"><input type="checkbox" id="chkAll"></th>
           <th data-sort="displayName">用户名 <span class="arrow" id="arr-displayName">↕</span></th>
           <th data-sort="userPrincipalName">账号 <span class="arrow" id="arr-userPrincipalName">↕</span></th>
           <th data-sort="_licSort">订阅 <span class="arrow" id="arr-_licSort">↕</span></th>
-          <th data-sort="createdDateTime">创建时间 <span class="arrow" id="arr-createdDateTime">↕</span></th>
+          <th class="user-center" data-sort="createdDateTime">创建时间 <span class="arrow" id="arr-createdDateTime">↕</span></th>
           <th data-sort="_globalLabel">全局 <span class="arrow" id="arr-_globalLabel">↕</span></th>
           <th>UUID</th>
         </tr>
@@ -1015,11 +1089,11 @@ function renderUserRows(){
     body.innerHTML=pageData.map(u=>{
       const lic = (u.assignedLicenses||[]).map(l=>'<span class="tag">'+(l.name||l.skuId)+'</span>').join('') || '<span style="color:#9ca3af;">无</span>';
       return '<tr>'+
-        '<td data-label="选择"><input type="checkbox" class="chk" data-g="'+u._globalId+'" value="'+u.id+'"></td>'+
+        '<td class="user-center" data-label="选择"><input type="checkbox" class="chk" data-g="'+u._globalId+'" value="'+u.id+'"></td>'+
         '<td data-label="用户名"><strong>'+ (u.displayName||'') +'</strong></td>'+
         '<td data-label="账号">'+u.userPrincipalName+'</td>'+
         '<td data-label="订阅">'+lic+'</td>'+
-        '<td data-label="创建时间">'+new Date(u.createdDateTime).toLocaleString()+'</td>'+
+        '<td class="user-center" data-label="创建时间">'+new Date(u.createdDateTime).toLocaleString()+'</td>'+
         '<td data-label="全局">'+u._globalLabel+'</td>'+
         '<td data-label="UUID" style="font-size:11px;color:#9ca3af;">'+u.id+'</td>'+
       '</tr>';
@@ -1037,12 +1111,27 @@ async function fetchGlobals(){
 
 async function fetchUsers(){
   document.getElementById('status').innerText='正在加载用户...';
-  const res = await fetch(adminPath + '/api/users');
-  const data = await res.json();
-  usersCache = data;
-  renderUserRows();
-  document.getElementById('status').innerText='加载完成';
-  setTimeout(()=>document.getElementById('status').innerText='', 2000);
+  try {
+    const res = await fetch(adminPath + '/api/users');
+    const data = await res.json();
+    if(!res.ok || !data.success) throw new Error(data.message || '加载用户失败');
+    usersCache = data.users || [];
+    renderUserRows();
+    const failed = data.failedGlobals || [];
+    if(failed.length){
+      document.getElementById('status').style.color='#b45309';
+      document.getElementById('status').innerText='加载完成，但以下全局未加载：'+failed.map(item=>item.label).join('、');
+    } else {
+      document.getElementById('status').style.color='#107c10';
+      document.getElementById('status').innerText='加载完成';
+      setTimeout(()=>document.getElementById('status').innerText='', 2000);
+    }
+  } catch(e) {
+    usersCache=[];
+    renderUserRows();
+    document.getElementById('status').style.color='#b91c1c';
+    document.getElementById('status').innerText=e.message||'加载用户失败';
+  }
 }
 
 document.getElementById('btnRefresh').onclick=fetchUsers;
@@ -1152,9 +1241,9 @@ function renderGlobalsPage(adminPath) {
     active: 'globals',
     content: `
 <div class="section">
-  <div class="toolbar">
+  <div class="toolbar globals-toolbar">
     <button id="btnAdd">➕ 新增全局</button>
-    <div class="search-box">
+    <div class="search-box globals-search-box">
       <span class="label" style="margin:0;">搜索：</span>
       <input id="gSearch" class="input-compact" placeholder="名称/域/租户">
       <button id="gSearchBtn" class="btn-ghost">搜索</button>
@@ -1162,13 +1251,13 @@ function renderGlobalsPage(adminPath) {
     </div>
   </div>
   <div class="table-wrap">
-    <table class="table" id="gTable">
+    <table class="table globals-table" id="gTable">
       <thead><tr>
         <th data-sort="label">名称 <span class="arrow" id="garr-label">↕</span></th>
         <th data-sort="defaultDomain">域 <span class="arrow" id="garr-defaultDomain">↕</span></th>
         <th data-sort="tenantId">租户 <span class="arrow" id="garr-tenantId">↕</span></th>
-        <th data-sort="skuCount">SKU 数 <span class="arrow" id="garr-skuCount">↕</span></th>
-        <th>操作</th>
+        <th class="globals-center" data-sort="skuCount">SKU 数 <span class="arrow" id="garr-skuCount">↕</span></th>
+        <th class="globals-actions">操作</th>
       </tr></thead>
       <tbody id="gBody"></tbody>
     </table>
@@ -1233,8 +1322,8 @@ function renderGlobals(){
       '<td data-label="名称"><strong>'+g.label+'</strong></td>'+
       '<td data-label="域">'+g.defaultDomain+'</td>'+
       '<td data-label="租户ID">'+g.tenantId+'</td>'+
-      '<td data-label="SKU数">'+g.skuCount+'</td>'+
-      '<td data-label="操作"><button class="btn" onclick="editG(\\\''+g.id+'\\\')">编辑</button> <button class="btn-danger" onclick="delG(\\\''+g.id+'\\\')">删除</button></td>'+
+      '<td class="globals-center" data-label="SKU数">'+g.skuCount+'</td>'+
+      '<td class="globals-actions" data-label="操作"><button class="btn" onclick="editG(\\\''+g.id+'\\\')">编辑</button> <button class="btn-danger" onclick="delG(\\\''+g.id+'\\\')">删除</button></td>'+
     '</tr>';
   }).join('') || '<tr><td colspan="5" style="text-align:center;">暂无全局</td></tr>';
 }
@@ -1341,60 +1430,82 @@ function renderInvitesPage(adminPath, globals) {
 <div class="section">
   <div class="toolbar">
     <button id="btnGen">🎲 生成邀请码</button>
+    <button id="btnRepairInviteScopes" class="btn-ghost">🔧 批量修复失效范围</button>
     <button id="btnDelInvites" class="btn-danger">🗑️ 删除所选</button>
     <button id="btnExport">⬇️ 导出所选</button>
     <button id="btnRefreshInvites">🔄 刷新</button>
   </div>
-  <div class="toolbar search-box">
-    <span class="label" style="margin:0;">筛选/搜索：</span>
-    <select id="iSearchField" class="input-compact">
-      <option value="code">邀请码</option>
-      <option value="status">状态</option>
-      <option value="scope">限制范围</option>
-    </select>
-    <input id="iSearchText" class="input-compact" placeholder="输入关键词，支持模糊">
-    <button id="iSearchBtn" class="btn-ghost">搜索</button>
-    <button id="iClearBtn" class="btn-ghost">清空</button>
+  <div class="invite-controls invite-search-sort-controls">
+    <div class="invite-control-group">
+      <span class="label">筛选/搜索：</span>
+      <select id="iSearchField" class="input-compact">
+        <option value="code">邀请码</option>
+        <option value="status">状态</option>
+        <option value="scope">限制范围</option>
+      </select>
+      <input id="iSearchText" class="input-compact" placeholder="输入关键词，支持模糊">
+      <button id="iSearchBtn" class="btn-ghost">搜索</button>
+      <button id="iClearBtn" class="btn-ghost">清空</button>
+    </div>
+    <div class="invite-control-group">
+      <span class="label">排序：</span>
+      <select id="sortKey" class="invite-sort-select">
+        <option value="code">邀请码首字母</option>
+        <option value="createdAt" selected>生成时间（最新优先）</option>
+        <option value="usedAt">使用时间</option>
+        <option value="status">使用状态</option>
+        <option value="scope">限制范围</option>
+      </select>
+    </div>
   </div>
-  <div class="toolbar" style="gap:6px;">
-    <span class="label" style="margin:0;">排序:</span>
-    <select id="sortKey" style="max-width:180px;">
-      <option value="code">邀请码首字母</option>
-      <option value="createdAt" selected>生成时间（最新优先）</option>
-      <option value="usedAt">使用时间</option>
-      <option value="status">使用状态</option>
-      <option value="scope">限制范围</option>
-    </select>
-  </div>
-  <div class="pagination" style="margin:4px 0%;">
-    <span class="label" style="margin:0;">分页:</span>
-    <select id="pageSizeInvite">
-      <option value="20" selected>20/页</option>
-      <option value="30">30/页</option>
-      <option value="50">50/页</option>
-      <option value="100">100/页</option>
-    </select>
-    <span id="pageInfoInvite"></span>
-    <button id="prevInvite">上一页</button>
-    <button id="nextInvite">下一页</button>
-    <input class="page-input" id="jumpInvite" type="number" min="1" placeholder="页码">
-    <button id="goInvite">跳转</button>
+  <div class="invite-controls invite-pagination-controls">
+    <div class="invite-control-group">
+      <span class="label">分页：</span>
+      <select id="pageSizeInvite">
+        <option value="20" selected>20/页</option>
+        <option value="30">30/页</option>
+        <option value="50">50/页</option>
+        <option value="100">100/页</option>
+      </select>
+      <span id="pageInfoInvite"></span>
+      <button id="prevInvite">上一页</button>
+      <button id="nextInvite">下一页</button>
+      <input class="page-input" id="jumpInvite" type="number" min="1" placeholder="页码">
+      <button id="goInvite">跳转</button>
+    </div>
   </div>
   <div class="table-wrap">
-    <table class="table">
+    <table class="table invite-table">
       <thead><tr>
         <th><input type="checkbox" id="chkInviteAll"></th>
         <th data-sort="code">邀请码 <span class="arrow" id="iarr-code">↕</span></th>
-        <th data-sort="limit">限制次数 <span class="arrow" id="iarr-limit">↕</span></th>
-        <th data-sort="used">已用 <span class="arrow" id="iarr-used">↕</span></th>
-        <th data-sort="status">状态 <span class="arrow" id="iarr-status">↕</span></th>
+        <th class="invite-center" data-sort="limit">限制次数 <span class="arrow" id="iarr-limit">↕</span></th>
+        <th class="invite-center" data-sort="used">已用 <span class="arrow" id="iarr-used">↕</span></th>
+        <th class="invite-center" data-sort="status">状态 <span class="arrow" id="iarr-status">↕</span></th>
         <th data-sort="scope">限制范围 <span class="arrow" id="iarr-scope">↕</span></th>
-        <th data-sort="createdAt">生成时间 <span class="arrow" id="iarr-createdAt">↕</span></th>
-        <th data-sort="usedAt">最近使用 <span class="arrow" id="iarr-usedAt">↕</span></th>
-        <th>操作</th>
+        <th class="invite-center" data-sort="createdAt">生成时间 <span class="arrow" id="iarr-createdAt">↕</span></th>
+        <th class="invite-center" data-sort="usedAt">最近使用 <span class="arrow" id="iarr-usedAt">↕</span></th>
+        <th class="invite-actions-cell">操作</th>
       </tr></thead>
       <tbody id="inviteBody"></tbody>
     </table>
+  </div>
+</div>
+
+<div class="modal" id="modalRepairScopes">
+  <div class="dialog" style="max-width:620px;">
+    <div class="header"><h3 style="margin:0;">批量修复失效邀请码范围</h3><button class="modal-close" onclick="closeModal('modalRepairScopes')" aria-label="Close">✕</button></div>
+    <div style="color:#6b7280;font-size:13px;line-height:1.5;margin-bottom:12px;">
+      将修复 <strong id="brokenInviteCount">0</strong> 个范围失效且尚未使用的邀请码，并统一替换为以下范围。已使用、已删除及范围正常的邀请码不会被修改。
+    </div>
+    <div class="row">
+      <span class="label">新的允许注册全局+订阅</span>
+      <div id="repairScopeWrap" style="max-height:300px;overflow:auto;border:1px solid #e5e7eb;border-radius:12px;padding:10px;background:#fafafa;"></div>
+    </div>
+    <div class="footer">
+      <button class="btn-ghost" onclick="closeModal('modalRepairScopes')">取消</button>
+      <button id="confirmRepairInviteScopes">确认批量修复</button>
+    </div>
   </div>
 </div>
 
@@ -1413,6 +1524,20 @@ function renderInvitesPage(adminPath, globals) {
   </div>
 </div>
 
+<div class="modal" id="modalInviteUsageLogs">
+  <div class="dialog" style="max-width:820px;">
+    <div class="header"><h3 style="margin:0;">邀请码使用记录</h3><button class="modal-close" onclick="closeModal('modalInviteUsageLogs')" aria-label="Close">✕</button></div>
+    <div style="color:#6b7280;font-size:13px;line-height:1.5;margin-bottom:12px;">邀请码：<code id="usageLogsInviteCode"></code>。仅记录本功能上线后的成功注册，不含密码；网页注册记录客户端 IP，Telegram 无法获取用户真实 IP；每个邀请码最多保留最近 200 条。</div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>使用时间</th><th>注册方式</th><th>IP</th><th>租户</th><th>订阅</th><th>注册账号</th></tr></thead>
+        <tbody id="usageLogsBody"></tbody>
+      </table>
+    </div>
+    <div class="footer"><button class="btn-ghost" onclick="closeModal('modalInviteUsageLogs')">关闭</button></div>
+  </div>
+</div>
+
 <div class="modal" id="modalGen">
   <div class="dialog" style="max-width:620px;">
     <div class="header"><h3 style="margin:0;">生成邀请码</h3><button class="modal-close" onclick="closeModal('modalGen')" aria-label="Close">✕</button></div>
@@ -1422,9 +1547,11 @@ function renderInvitesPage(adminPath, globals) {
       <label class="inline"><input type="checkbox" id="cDigit" checked> 数字</label>
       <label class="inline"><input type="checkbox" id="cSym"> 特殊符号</label>
     </div>
-    <div class="row"><span class="label">邀请码长度 (6-32位)</span><input id="cLen" type="number" value="12" min="6" max="32"></div>
-    <div class="row"><span class="label">生成数量 (最多100个)</span><input id="cQty" type="number" value="10" min="1" max="100"></div>
-    <div class="row"><span class="label">每个邀请码可使用次数</span><input id="cLimit" type="number" value="1" min="1"></div>
+    <div class="invite-gen-numbers">
+      <label>邀请码长度 <small>(6-32位)</small><input id="cLen" type="number" value="12" min="6" max="32"></label>
+      <label>生成数量 <small>(最多100个)</small><input id="cQty" type="number" value="10" min="1" max="100"></label>
+      <label>每个邀请码可使用次数<input id="cLimit" type="number" value="1" min="1"></label>
+    </div>
     <div style="color:#6b7280;font-size:12px;line-height:1.4;margin:8px 0;">
       提示：为避免混淆，已移除易混淆字符（如 0/O、1/I/l）。生成的邀请码使用加密安全的随机数，并自动去重。
     </div>
@@ -1481,11 +1608,38 @@ function buildEditScopeOptions(allowed){
   wrap.innerHTML = globalsList.map(g=>{
     const sku = Object.keys(g.skuMap||{});
     if(!sku.length) return '';
-    return '<div style="margin:7px 0 12px;"><strong>'+g.label+'</strong>'+sku.map(s=>{
+    return '<div class="invite-scope-group"><strong class="invite-scope-title">'+g.label+'</strong><div class="invite-scope-options">'+sku.map(s=>{
       const value=g.id+'|'+s;
-      return '<label class="inline" style="display:block;margin:6px 0 0 12px;"><input type="checkbox" class="editScopeChk" value="'+value+'"'+(selected.has(g.id+'\u0000'+s)?' checked':'')+'> '+s+'</label>';
-    }).join('')+'</div>';
+      return '<label class="inline"><input type="checkbox" class="editScopeChk" value="'+value+'"'+(selected.has(g.id+'\u0000'+s)?' checked':'')+'> '+s+'</label>';
+    }).join('')+'</div></div>';
   }).join('') || '<span style="color:#9ca3af;">请先在全局管理中配置订阅</span>';
+}
+
+function hasBrokenScope(invite){
+  return (invite.allowed||[]).some(scope=>!globalsList.some(global=>global.id===scope.globalId && Object.prototype.hasOwnProperty.call(global.skuMap||{},scope.skuName)));
+}
+
+function canRepairBrokenScope(invite){
+  return (invite.used||0) < (invite.limit||1) && hasBrokenScope(invite);
+}
+
+function buildRepairScopeOptions(){
+  const wrap=document.getElementById('repairScopeWrap');
+  wrap.innerHTML = globalsList.map(g=>{
+    const sku=Object.keys(g.skuMap||{});
+    if(!sku.length) return '';
+    return '<div class="invite-scope-group"><strong class="invite-scope-title">'+g.label+'</strong><div class="invite-scope-options">'+sku.map(s=>
+      '<label class="inline"><input type="checkbox" class="repairScopeChk" value="'+g.id+'|'+s+'"> '+s+'</label>'
+    ).join('')+'</div></div>';
+  }).join('') || '<span style="color:#9ca3af;">请先在全局管理中配置订阅</span>';
+}
+
+function openRepairInviteScopes(){
+  const count=invitesCache.filter(canRepairBrokenScope).length;
+  if(!count) return alert('没有检测到范围失效且尚未使用的邀请码');
+  document.getElementById('brokenInviteCount').innerText=count;
+  buildRepairScopeOptions();
+  openModal('modalRepairScopes');
 }
 
 function openEditScope(code){
@@ -1496,7 +1650,31 @@ function openEditScope(code){
   openModal('modalEditScope');
 }
 
+function escapeHtml(value){
+  return String(value||'').replace(/[&<>'"]/g,char=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' })[char]);
+}
+
+function openInviteUsageLogs(code){
+  const invite=invitesCache.find(c=>c.code===code);
+  if(!invite) return alert('未找到邀请码，请刷新后重试');
+  document.getElementById('usageLogsInviteCode').innerText=code;
+  const logs=[...(invite.usageLogs||[])].sort((a,b)=>(b.usedAt||0)-(a.usedAt||0));
+  document.getElementById('usageLogsBody').innerHTML=logs.map(log=>{
+    const global=globalsList.find(item=>item.id===log.globalId);
+    return '<tr>'+
+      '<td data-label="使用时间">'+(log.usedAt?new Date(log.usedAt).toLocaleString():'-')+'</td>'+
+      '<td data-label="注册方式">'+(log.channel==='telegram'?'Telegram Bot':'网页')+'</td>'+
+      '<td data-label="IP">'+escapeHtml(log.ip||(log.channel==='telegram'?'不可获取':'-'))+'</td>'+
+      '<td data-label="租户">'+escapeHtml(global?global.label:(log.globalLabel||'?'))+'</td>'+
+      '<td data-label="订阅">'+escapeHtml(log.skuName)+'</td>'+
+      '<td data-label="注册账号"><code>'+escapeHtml(log.email)+'</code></td>'+
+    '</tr>';
+  }).join('') || '<tr><td colspan="6" style="text-align:center;color:#6b7280;">暂无可用记录；历史使用明细无法从原有汇总数据还原</td></tr>';
+  openModal('modalInviteUsageLogs');
+}
+
 document.getElementById('btnGen').onclick=()=>{buildScopeOptions(); openModal('modalGen');};
+document.getElementById('btnRepairInviteScopes').onclick=openRepairInviteScopes;
 document.getElementById('btnRefreshInvites').onclick=loadInvites;
 document.getElementById('chkInviteAll').onchange=(e)=>{ document.querySelectorAll('.inviteChk').forEach(c=>c.checked=e.target.checked); };
 
@@ -1532,6 +1710,23 @@ document.getElementById('saveInviteScope').onclick=async()=>{
   const data=await res.json();
   if(!data.success) return alert(data.message||'保存失败');
   closeModal('modalEditScope');
+  await loadInvites();
+};
+
+document.getElementById('confirmRepairInviteScopes').onclick=async()=>{
+  const scopes=[...document.querySelectorAll('.repairScopeChk:checked')].map(x=>{
+    const [globalId,skuName]=x.value.split('|');
+    return {globalId,skuName};
+  });
+  if(!scopes.length) return alert('请至少选择一个新的全局+订阅');
+  const count=invitesCache.filter(canRepairBrokenScope).length;
+  if(!count) return alert('没有检测到需要修复的邀请码');
+  if(!confirm('确认将 '+count+' 个范围失效且尚未使用的邀请码统一替换为所选范围？已使用的邀请码不会被修改。')) return;
+  const res=await fetch(adminPath+'/api/invites/repair-scopes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scopes})});
+  const data=await res.json();
+  if(!data.success) return alert(data.message||'批量修复失败');
+  alert('已修复 '+data.updated+' 个邀请码');
+  closeModal('modalRepairScopes');
   await loadInvites();
 };
 
@@ -1614,17 +1809,20 @@ function renderInvites(){
     return '<tr>'+
       '<td data-label="选择"><input type="checkbox" class="inviteChk" value="'+c.code+'"></td>'+
       '<td data-label="邀请码"><code>'+c.code+'</code></td>'+
-      '<td data-label="限制次数">'+c.limit+'</td>'+
-      '<td data-label="已用">'+c.used+'</td>'+
-      '<td data-label="状态">'+status+'</td>'+
+      '<td class="invite-center" data-label="限制次数">'+c.limit+'</td>'+
+      '<td class="invite-center" data-label="已用">'+c.used+'</td>'+
+      '<td class="invite-center" data-label="状态">'+status+'</td>'+
       '<td data-label="限制范围">'+scope+'</td>'+
-      '<td data-label="生成时间">'+new Date(c.createdAt).toLocaleString()+'</td>'+
-      '<td data-label="最近使用">'+ (c.usedAt?new Date(c.usedAt).toLocaleString():'-') +'</td>'+
-      '<td data-label="操作"><button class="btn-ghost editScopeBtn" data-code="'+encodeURIComponent(c.code)+'">编辑范围</button></td>'+
+      '<td class="invite-center" data-label="生成时间">'+new Date(c.createdAt).toLocaleString()+'</td>'+
+      '<td class="invite-center" data-label="最近使用">'+ (c.usedAt?new Date(c.usedAt).toLocaleString():'-') +'</td>'+
+      '<td class="invite-actions-cell" data-label="操作"><div class="invite-actions"><button class="btn-ghost usageLogsBtn" data-code="'+encodeURIComponent(c.code)+'">使用记录</button><button class="btn-ghost editScopeBtn" data-code="'+encodeURIComponent(c.code)+'">编辑范围</button></div></td>'+
     '</tr>';
   }).join('') || '<tr><td colspan="9" style="text-align:center;">暂无邀请码</td></tr>';
   body.querySelectorAll('.editScopeBtn').forEach(button=>{
     button.onclick=()=>openEditScope(decodeURIComponent(button.dataset.code));
+  });
+  body.querySelectorAll('.usageLogsBtn').forEach(button=>{
+    button.onclick=()=>openInviteUsageLogs(decodeURIComponent(button.dataset.code));
   });
   document.getElementById('pageInfoInvite').innerText='第 '+invitePage+' / '+totalPages+' 页 · 共 '+total+' 条';
 }
@@ -1681,12 +1879,12 @@ function renderSettingsPage(adminPath, cfg) {
       <option value="used" ${cfg.skuDisplayMode === 'used' ? 'selected' : ''}>显示已注册人数</option>
       <option value="none" ${cfg.skuDisplayMode === 'none' ? 'selected' : ''}>隐藏数量仅显示订阅名</option>
     </select>
-  </div>
-  <div class="row" style="margin-top:8px;">
+    </div>
+    <div class="invite-control-group">
     <span class="label">邀请码前缀（选填）</span>
     <input id="sInvitePrefix" value="${cfg.inviteCodePrefix || ''}" placeholder="例如：CF-M365-" style="max-width:200px;">
     <span style="color:#6b7280;font-size:12px;margin-left:8px;">生成邀请码时自动添加前缀，例如：CF-M365-Hk7m9XpN</span>
-  </div>
+    </div>
   <div class="row" style="margin-top:8px;"><label class="inline"><input type="checkbox" id="sFooterOn" ${cfg.customFooter?.enabled ? 'checked' : ''}> 启用注册页底部自定义内容</label></div>
   <div class="row" style="margin-top:8px;">
     <span class="label">自定义内容 (支持普通文本与 HTML 标签，如 &lt;a&gt;)</span>
@@ -2076,6 +2274,11 @@ async function handleRegister(env, req, cfg) {
   if (!result.success) {
     if (webInviteConsumed && !result.accountMayExist) await refundInviteUse(env, inviteCode, webInviteIpConsumed ? clientIp : null);
     return jsonResponse({ success: false, message: result.message }, result.status || 400);
+  }
+  if (webInviteConsumed) {
+    await recordInviteUsage(env, inviteCode, {
+      channel: 'web', globalId: global.id, globalLabel: global.label, skuName, email: result.email, ip: clientIp,
+    });
   }
 
   // Increment Global IP usage counter
@@ -2650,6 +2853,11 @@ async function finishTgRegister(env, cfg, chatId, userId, state, password) {
   }
 
   if (userId) await env.CONFIG_KV.put(trackKey, (usedCount + 1).toString());
+  if (state.inviteCode) {
+    await recordInviteUsage(env, state.inviteCode, {
+      channel: 'telegram', globalId: global.id, globalLabel: global.label, skuName: state.skuName, email: result.email,
+    });
+  }
   // Bind ownership so the user can later manage this account via /myaccounts.
   await addTgOwned(env, userId, result.email, global.id);
   await clearTgState(env, chatId);
@@ -3621,11 +3829,15 @@ export default {
 
       // users list
       if (url.pathname === `${adminPath}/api/users` && request.method === 'GET') {
-        let result = [];
-        for (const g of (cfg.globals || [])) {
+        const globals = cfg.globals || [];
+        const loaded = await Promise.all(globals.map(async (g) => {
           try {
             const token = await getAccessTokenForGlobal(g, fetch);
             const resp = await fetch('https://graph.microsoft.com/v1.0/users?$select=id,displayName,userPrincipalName,createdDateTime,assignedLicenses&$top=100&$orderby=createdDateTime desc&$count=true', { headers: { Authorization: `Bearer ${token}`, 'ConsistencyLevel': 'eventual' } });
+            if (!resp.ok) {
+              const err = await resp.json().catch(() => ({}));
+              throw new Error(err.error?.message || `Graph 请求失败（${resp.status}）`);
+            }
             const data = await resp.json();
             let arr = data.value || [];
             arr = filterProtectedUsers(arr, env, cfg);
@@ -3639,10 +3851,17 @@ export default {
               u._licSort = (u.assignedLicenses || []).map(l => l.name || '').join(','); // for sorting/search
               u._globalId = g.id; u._globalLabel = g.label;
             });
-            result = result.concat(arr);
-          } catch (e) { }
-        }
-        return jsonResponse(result);
+            return { users: arr, failed: null };
+          } catch (e) {
+            console.error(`Failed to load users for global ${g.id}`, e);
+            return { users: [], failed: { id: g.id, label: g.label || g.id, message: e?.message || '未知错误' } };
+          }
+        }));
+        return jsonResponse({
+          success: true,
+          users: loaded.flatMap(item => item.users),
+          failedGlobals: loaded.filter(item => item.failed).map(item => item.failed),
+        });
       }
 
       // delete user
@@ -3817,6 +4036,40 @@ export default {
         invites[index] = { ...invites[index], allowed: scopes };
         await saveInvites(env, invites);
         return jsonResponse({ success: true });
+      }
+      if (url.pathname === `${adminPath}/api/invites/repair-scopes` && request.method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const requestedScopes = Array.isArray(body.scopes) ? body.scopes : [];
+        if (!requestedScopes.length) return jsonResponse({ success: false, message: '请至少选择一个新的全局+订阅' }, 400);
+
+        const validScopes = new Set();
+        (cfg.globals || []).forEach(global => {
+          Object.keys(global.skuMap || {}).forEach(skuName => validScopes.add(`${global.id}\u0000${skuName}`));
+        });
+        const seenScopes = new Set();
+        const scopes = [];
+        for (const scope of requestedScopes) {
+          const globalId = (scope?.globalId || '').toString();
+          const skuName = (scope?.skuName || '').toString();
+          const key = `${globalId}\u0000${skuName}`;
+          if (!validScopes.has(key)) return jsonResponse({ success: false, message: '所选全局或订阅不存在，请刷新页面后重试' }, 400);
+          if (!seenScopes.has(key)) {
+            seenScopes.add(key);
+            scopes.push({ globalId, skuName });
+          }
+        }
+
+        const invites = await getInvites(env);
+        let updated = 0;
+        invites.forEach(invite => {
+          const hasBrokenScope = (invite.allowed || []).some(scope => !validScopes.has(`${scope.globalId}\u0000${scope.skuName}`));
+          if ((invite.used || 0) < (invite.limit || 1) && hasBrokenScope) {
+            invite.allowed = scopes;
+            updated++;
+          }
+        });
+        if (updated) await saveInvites(env, invites);
+        return jsonResponse({ success: true, updated });
       }
       if (url.pathname === `${adminPath}/api/invites/bulk` && request.method === 'DELETE') {
         const body = await request.json().catch(() => ({ codes: [] }));
