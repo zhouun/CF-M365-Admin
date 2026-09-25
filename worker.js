@@ -1391,9 +1391,25 @@ function renderInvitesPage(adminPath, globals) {
         <th data-sort="scope">限制范围 <span class="arrow" id="iarr-scope">↕</span></th>
         <th data-sort="createdAt">生成时间 <span class="arrow" id="iarr-createdAt">↕</span></th>
         <th data-sort="usedAt">最近使用 <span class="arrow" id="iarr-usedAt">↕</span></th>
+        <th>操作</th>
       </tr></thead>
       <tbody id="inviteBody"></tbody>
     </table>
+  </div>
+</div>
+
+<div class="modal" id="modalEditScope">
+  <div class="dialog" style="max-width:620px;">
+    <div class="header"><h3 style="margin:0;">编辑邀请码租户范围</h3><button class="modal-close" onclick="closeModal('modalEditScope')" aria-label="Close">✕</button></div>
+    <div class="row"><span class="label">邀请码</span><code id="editInviteCode"></code></div>
+    <div class="row">
+      <span class="label">允许注册的全局+订阅（全部取消即不限制范围）</span>
+      <div id="editScopeWrap" style="max-height:300px;overflow:auto;border:1px solid #e5e7eb;border-radius:12px;padding:10px;background:#fafafa;"></div>
+    </div>
+    <div class="footer">
+      <button class="btn-ghost" onclick="closeModal('modalEditScope')">取消</button>
+      <button id="saveInviteScope">保存范围</button>
+    </div>
   </div>
 </div>
 
@@ -1457,6 +1473,29 @@ function buildScopeOptions(){
   }).join('') || '<div style="color:#9ca3af;">暂无全局/订阅</div>';
 }
 
+function scopeKey(scope){ return scope.globalId+'\u0000'+scope.skuName; }
+
+function buildEditScopeOptions(allowed){
+  const selected=new Set((allowed||[]).map(scopeKey));
+  const wrap=document.getElementById('editScopeWrap');
+  wrap.innerHTML = globalsList.map(g=>{
+    const sku = Object.keys(g.skuMap||{});
+    if(!sku.length) return '';
+    return '<div style="margin:7px 0 12px;"><strong>'+g.label+'</strong>'+sku.map(s=>{
+      const value=g.id+'|'+s;
+      return '<label class="inline" style="display:block;margin:6px 0 0 12px;"><input type="checkbox" class="editScopeChk" value="'+value+'"'+(selected.has(g.id+'\u0000'+s)?' checked':'')+'> '+s+'</label>';
+    }).join('')+'</div>';
+  }).join('') || '<span style="color:#9ca3af;">请先在全局管理中配置订阅</span>';
+}
+
+function openEditScope(code){
+  const invite=invitesCache.find(c=>c.code===code);
+  if(!invite) return alert('未找到邀请码，请刷新后重试');
+  document.getElementById('editInviteCode').innerText=code;
+  buildEditScopeOptions(invite.allowed);
+  openModal('modalEditScope');
+}
+
 document.getElementById('btnGen').onclick=()=>{buildScopeOptions(); openModal('modalGen');};
 document.getElementById('btnRefreshInvites').onclick=loadInvites;
 document.getElementById('chkInviteAll').onchange=(e)=>{ document.querySelectorAll('.inviteChk').forEach(c=>c.checked=e.target.checked); };
@@ -1481,6 +1520,19 @@ document.getElementById('doGen').onclick=async()=>{
   const data=await res.json();
   if(data.success){ alert('生成完成，新增 '+data.count+' 条'); closeModal('modalGen'); loadInvites(); }
   else alert(data.message||'生成失败');
+};
+
+document.getElementById('saveInviteScope').onclick=async()=>{
+  const code=document.getElementById('editInviteCode').innerText;
+  const scopes=[...document.querySelectorAll('.editScopeChk:checked')].map(x=>{
+    const [globalId,skuName]=x.value.split('|');
+    return {globalId,skuName};
+  });
+  const res=await fetch(adminPath+'/api/invites/'+encodeURIComponent(code),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({scopes})});
+  const data=await res.json();
+  if(!data.success) return alert(data.message||'保存失败');
+  closeModal('modalEditScope');
+  await loadInvites();
 };
 
 document.getElementById('btnDelInvites').onclick=async()=>{
@@ -1568,8 +1620,12 @@ function renderInvites(){
       '<td data-label="限制范围">'+scope+'</td>'+
       '<td data-label="生成时间">'+new Date(c.createdAt).toLocaleString()+'</td>'+
       '<td data-label="最近使用">'+ (c.usedAt?new Date(c.usedAt).toLocaleString():'-') +'</td>'+
+      '<td data-label="操作"><button class="btn-ghost editScopeBtn" data-code="'+encodeURIComponent(c.code)+'">编辑范围</button></td>'+
     '</tr>';
-  }).join('') || '<tr><td colspan="8" style="text-align:center;">暂无邀请码</td></tr>';
+  }).join('') || '<tr><td colspan="9" style="text-align:center;">暂无邀请码</td></tr>';
+  body.querySelectorAll('.editScopeBtn').forEach(button=>{
+    button.onclick=()=>openEditScope(decodeURIComponent(button.dataset.code));
+  });
   document.getElementById('pageInfoInvite').innerText='第 '+invitePage+' / '+totalPages+' 页 · 共 '+total+' 条';
 }
 
@@ -3732,6 +3788,35 @@ export default {
         }
         await saveInvites(env, invites);
         return jsonResponse({ success: true, count: qty });
+      }
+      if (url.pathname.startsWith(`${adminPath}/api/invites/`) && !url.pathname.slice(`${adminPath}/api/invites/`.length).includes('/') && request.method === 'PATCH') {
+        const code = decodeURIComponent(url.pathname.split('/').pop());
+        const body = await request.json().catch(() => ({}));
+        const requestedScopes = Array.isArray(body.scopes) ? body.scopes : [];
+
+        const validScopes = new Set();
+        (cfg.globals || []).forEach(global => {
+          Object.keys(global.skuMap || {}).forEach(skuName => validScopes.add(`${global.id}\u0000${skuName}`));
+        });
+        const seenScopes = new Set();
+        const scopes = [];
+        for (const scope of requestedScopes) {
+          const globalId = (scope?.globalId || '').toString();
+          const skuName = (scope?.skuName || '').toString();
+          const key = `${globalId}\u0000${skuName}`;
+          if (!validScopes.has(key)) return jsonResponse({ success: false, message: '所选全局或订阅不存在，请刷新页面后重试' }, 400);
+          if (!seenScopes.has(key)) {
+            seenScopes.add(key);
+            scopes.push({ globalId, skuName });
+          }
+        }
+
+        const invites = await getInvites(env);
+        const index = invites.findIndex(invite => invite.code === code);
+        if (index === -1) return jsonResponse({ success: false, message: '邀请码不存在或已删除' }, 404);
+        invites[index] = { ...invites[index], allowed: scopes };
+        await saveInvites(env, invites);
+        return jsonResponse({ success: true });
       }
       if (url.pathname === `${adminPath}/api/invites/bulk` && request.method === 'DELETE') {
         const body = await request.json().catch(() => ({ codes: [] }));
