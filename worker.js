@@ -686,6 +686,9 @@ input[type=checkbox]{width:16px;height:16px;}
 .btn-ghost{background:#e5e7eb;color:#374151;}
 .btn-danger{background:#d13438;}
 label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
+#modalPwd label.inline{justify-content:flex-start;cursor:pointer;}
+#modalPwd input[type=radio]{width:16px;height:16px;flex:0 0 16px;margin:0;padding:0;accent-color:var(--primary);}
+#modalPwd input[type=radio]:focus{box-shadow:none;outline:2px solid var(--primary);outline-offset:2px;}
 .pagination{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .page-input{width:90px;}
 .search-box{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;}
