@@ -99,6 +99,28 @@ You will need (same as legacy):
 > Start with minimal permissions: `User.ReadWrite.All`.  
 > For subscription lifecycle/expiration display you may also need `Directory.Read.All` or `Organization.Read.All`.
 
+### Additional authorization for password resets
+
+This Worker uses app-only credentials. To reset a non-admin user's password:
+
+1. In the matching tenant, open **Microsoft Entra → App registrations → your app → API permissions**. Add the Microsoft Graph **Application permission** `User-PasswordProfile.ReadWrite.All` and **grant admin consent**.
+2. Assign the **User Administrator** Microsoft Entra directory role to the app's **service principal (enterprise application)**. Assigning this role to the human administrator does not authorize the app.
+
+You can assign the directory role with Microsoft Graph PowerShell. Sign in as a Global Administrator or Privileged Role Administrator in that tenant, replacing the Tenant ID and Client ID with the values configured in the panel:
+
+```powershell
+Install-Module Microsoft.Graph -Scope CurrentUser
+Connect-MgGraph -TenantId 'YOUR TENANT ID' -Scopes 'Application.Read.All','RoleManagement.ReadWrite.Directory'
+$m365ServicePrincipal = Get-MgServicePrincipal -Filter "appId eq 'YOUR CLIENT ID'"
+if (-not $m365ServicePrincipal) { throw 'No service principal found for this Client ID in the signed-in tenant' }
+$m365UserAdminRole = Get-MgRoleManagementDirectoryRoleDefinition -Filter "displayName eq 'User Administrator'"
+New-MgRoleManagementDirectoryRoleAssignment -PrincipalId $m365ServicePrincipal.Id -RoleDefinitionId $m365UserAdminRole.Id -DirectoryScopeId '/'
+```
+
+Skip the assignment if the service principal already has this role. Use the service principal's object ID, rather than the app registration's object ID. Allow time for permissions to propagate before retrying; the Worker requests a fresh access token for each reset.
+
+Admin accounts have additional role hierarchy restrictions. See Microsoft's [passwordProfile requirements](https://learn.microsoft.com/en-us/graph/api/user-update?view=graph-rest-1.0#request-body) and [directory role assignment instructions](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/manage-roles-portal).
+
 ---
 
 ## ⚙️ Deploy to Cloudflare Workers (Current)

@@ -160,6 +160,28 @@
 
 > 建议最小权限起步：`User.ReadWrite.All`；若你需要展示订阅到期时间，通常还需要 `Directory.Read.All` 或 `Organization.Read.All`（按你的租户策略为准）。
 
+### 重置密码所需的额外授权
+
+本项目使用应用凭据调用 Graph。重置普通用户密码时，除了用户管理权限，还需要核对以下两项：
+
+1. 在对应租户的 **Microsoft Entra → 应用注册 → 本项目应用 → API 权限** 中，添加 Microsoft Graph 的 **应用程序权限** `User-PasswordProfile.ReadWrite.All`，并点击 **授予管理员同意**。
+2. 给该应用的 **服务主体（企业应用）** 分配 **User Administrator（用户管理员）** 目录角色。该角色需要授予应用本身；登录后台或执行授权的管理员拥有此角色并不能代替应用授权。
+
+可使用 Microsoft Graph PowerShell 为服务主体分配角色。以该租户的全局管理员或特权角色管理员登录，将下面的 Tenant ID / Client ID 替换为面板中该全局使用的值：
+
+```powershell
+Install-Module Microsoft.Graph -Scope CurrentUser
+Connect-MgGraph -TenantId '填写 Tenant ID' -Scopes 'Application.Read.All','RoleManagement.ReadWrite.Directory'
+$m365ServicePrincipal = Get-MgServicePrincipal -Filter "appId eq '填写 Client ID'"
+if (-not $m365ServicePrincipal) { throw '当前租户中未找到此 Client ID 对应的服务主体' }
+$m365UserAdminRole = Get-MgRoleManagementDirectoryRoleDefinition -Filter "displayName eq 'User Administrator'"
+New-MgRoleManagementDirectoryRoleAssignment -PrincipalId $m365ServicePrincipal.Id -RoleDefinitionId $m365UserAdminRole.Id -DirectoryScopeId '/'
+```
+
+如果服务主体已经拥有该角色，无需重复分配。这里的 Principal ID 必须来自服务主体，不能使用应用注册的对象 ID。授权后等待权限传播，再重试重置；Worker 会为每次请求重新获取访问令牌。
+
+以上配置适用于普通用户；管理员账号受额外角色层级限制。微软文档：[更新用户 passwordProfile 的权限要求](https://learn.microsoft.com/en-us/graph/api/user-update?view=graph-rest-1.0#request-body)、[分配 Microsoft Entra 目录角色](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/manage-roles-portal)。
+
 ---
 
 ## ⚙️ Cloudflare Workers 部署（新版本）
@@ -225,6 +247,7 @@ Worker Settings → Bindings
 - **“点我获取 SKU”不可点**：先确认 TenantId / ClientId / ClientSecret 三项已填写
 - **订阅到期时间不显示**：通常是权限不足，检查 Graph 权限并确认已 Admin consent
 - **前台显示余量不更新**：切换全局会触发服务端刷新；若仍异常请检查租户接口权限与网络连通
+- **重置密码提示 `Insufficient privileges to complete the operation`**：检查密码重置应用权限、管理员同意和应用服务主体的用户管理员角色，详见上方「重置密码所需的额外授权」。旧版脚本曾忽略微软接口错误并显示成功，请更新 Worker 后重试。
 
 ---
 

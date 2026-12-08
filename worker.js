@@ -1015,6 +1015,7 @@ function renderUsersPage(adminPath) {
 const adminPath = '${adminPath}';
 let globalsCache = [];
 let usersCache = [];
+${checkPasswordComplexity.toString()}
 let sortKey = 'displayName';
 let sortDir = 1; // asc by default
 let currentPage = 1;
@@ -1138,7 +1139,11 @@ async function fetchUsers(){
 }
 
 document.getElementById('btnRefresh').onclick=fetchUsers;
-document.getElementById('btnPwd').onclick=()=>{ if(getSelected().length===0) return alert('请选择用户'); openModal('modalPwd'); };
+document.getElementById('btnPwd').onclick=()=>{
+  if(getSelected().length===0) return alert('请选择用户');
+  if(!document.getElementById('confirmPwd').disabled) document.getElementById('pwdResult').innerText='';
+  openModal('modalPwd');
+};
 document.getElementById('btnLic').onclick=async()=>{
   openModal('modalLic');
   document.getElementById('licContent').innerText='查询中...';
@@ -1179,17 +1184,45 @@ document.querySelectorAll('input[name="pwdType"]').forEach(r=>{
   r.onchange=()=>{ document.getElementById('customPwd').style.display = r.value==='custom' ? 'block' : 'none'; };
 });
 document.getElementById('confirmPwd').onclick=async()=>{
+  const button=document.getElementById('confirmPwd');
+  if(button.disabled) return;
   const sel=getSelected(); if(!sel.length) return alert('请选择用户');
   const type=document.querySelector('input[name="pwdType"]:checked').value;
   let pwd='';
-  if(type==='custom'){ pwd=document.getElementById('customPwd').value; if(!pwd) return alert('请输入密码'); }
-  const result=[];
-  for(const s of sel){
-    const finalPwd = type==='auto' ? generatePass() : pwd;
-    await fetch(adminPath + '/api/users/'+s.g+'/'+s.id+'/password',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:finalPwd})});
-    result.push(s.id+' => '+finalPwd);
+  if(type==='custom'){
+    pwd=document.getElementById('customPwd').value;
+    if(!checkPasswordComplexity(pwd)) return alert('密码需至少 8 位，且大小写字母/数字/符号中满足任意 3 类');
   }
-  document.getElementById('pwdResult').innerText='完成：\\n'+result.join('\\n');
+  button.disabled=true;
+  button.innerText='重置中…';
+  const output=document.getElementById('pwdResult');
+  const result=[];
+  let succeeded=0;
+  try {
+    for(const s of sel){
+      output.innerText='正在重置 '+(result.length+1)+' / '+sel.length+'…\\n'+result.join('\\n');
+      const user=usersCache.find(u=>u.id===s.id && u._globalId===s.g);
+      const account=user?.userPrincipalName || s.id;
+      const finalPwd = type==='auto' ? generatePass() : pwd;
+      try {
+        const res=await fetch(adminPath + '/api/users/'+s.g+'/'+s.id+'/password',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:finalPwd})});
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok || data.success!==true){
+          const message=data.message || (res.status===401 ? '后台登录已过期，请重新登录' : (data.error || '重置失败（HTTP '+res.status+'）'));
+          result.push('❌ '+account+'：'+message);
+          continue;
+        }
+        succeeded++;
+        result.push('✅ '+account+' => '+finalPwd);
+      } catch(e) {
+        result.push('❌ '+account+'：请求异常，无法确认是否重置成功，请重新操作');
+      }
+    }
+    output.innerText='重置成功 '+succeeded+' 个，失败或未确认 '+(sel.length-succeeded)+' 个：\\n'+result.join('\\n');
+  } finally {
+    button.disabled=false;
+    button.innerText='确认';
+  }
 };
 function generatePass(){
   const chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
@@ -3904,15 +3937,28 @@ export default {
         const userId = parts[parts.length - 2];
         const gId = parts[parts.length - 3];
         const body = await request.json().catch(() => ({}));
+        if (typeof body?.password !== 'string' || !checkPasswordComplexity(body.password)) {
+          return jsonResponse({ success: false, message: '密码需至少 8 位，且大小写字母/数字/符号中满足任意 3 类' }, 400);
+        }
         const g = (cfg.globals || []).find(x => x.id === gId);
-        if (!g) return jsonResponse({ error: 'not found' }, 404);
-        const token = await getAccessTokenForGlobal(g, fetch);
-        await fetch(`https://graph.microsoft.com/v1.0/users/${userId}`, {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passwordProfile: { forceChangePasswordNextSignIn: false, password: body.password } })
-        });
-        return jsonResponse({ success: true });
+        if (!g) return jsonResponse({ success: false, message: '全局不存在或配置已变化' }, 404);
+        try {
+          const token = await getAccessTokenForGlobal(g, fetch);
+          const resp = await fetch(`https://graph.microsoft.com/v1.0/users/${userId}`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passwordProfile: { forceChangePasswordNextSignIn: false, password: body.password } })
+          });
+          if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            let message = err?.error?.message || `微软接口拒绝重置密码（HTTP ${resp.status}）`;
+            if (resp.status === 403) message += '；请检查应用的密码重置权限、管理员同意，以及服务主体的目录角色';
+            return jsonResponse({ success: false, error: err?.error?.code || 'password_reset_failed', message }, resp.status);
+          }
+          return jsonResponse({ success: true });
+        } catch (e) {
+          return jsonResponse({ success: false, message: e?.message || '重置请求异常，无法确认是否成功，请重新操作' }, 502);
+        }
       }
 
       // licenses
