@@ -283,6 +283,8 @@ const baseStyles = `
         box-shadow: 0 0 0 4px rgba(79,70,229,0.12);
         background: #fff;
     }
+    .label { display:block; margin-bottom:6px; font-size:13px; font-weight:700; color:#6b7280; }
+    .row, .input-group { margin-bottom:14px; }
     .tag { padding: 4px 10px; border-radius: 12px; background: #e0e7ff; color: #4338ca; font-size: 12px; display:inline-block; margin: 2px 4px 2px 0;}
     .table { width: 100%; border-collapse: separate; border-spacing: 0 8px; }
     .table th { text-align: left; color: #6b7280; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; cursor: pointer; user-select: none; }
@@ -351,7 +353,6 @@ body{display:flex;justify-content:center;align-items:center;min-height:100vh;pad
 .card{max-width:520px;width:100%;position:relative;}
 .header-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:10px;flex-wrap:wrap;}
 h2{margin:0;font-weight:800;color:#111;font-size:20px;}
-.label{font-size:13px;font-weight:700;color:#6b7280;margin-bottom:6px;display:block;}
 .hint{margin-top:6px;font-size:12px;line-height:1.5;color:#6b7280;}
 .hint.error{color:#b91c1c;font-weight:800;}
 .custom-select{position:relative;}
@@ -679,13 +680,15 @@ input[type=checkbox]{width:16px;height:16px;}
 .section .tag{padding:3px 8px;margin:1px 3px 1px 0;}
 .modal{position:fixed;top:0;left:0;width:100%;height:100%;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.35);backdrop-filter:blur(3px);z-index:1000;}
 .modal .dialog{background:#fff;border-radius:16px;padding:16px;min-width:320px;max-width:92vw;max-height:85vh;overflow:auto;box-shadow:0 15px 40px rgba(0,0,0,0.2);animation:fadeInUp .25s;}
-.modal .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
-.modal .footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
-.modal-close{width:32px;height:32px;padding:0;border-radius:10px;background:#e5e7eb;color:#374151;display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1;}
+.modal .header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;}
+.modal .header h3{min-width:0;overflow-wrap:anywhere;}
+.modal .footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px;}
+.modal-close{width:32px;height:32px;flex:0 0 32px;padding:0;border-radius:10px;background:#e5e7eb;color:#374151;display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1;}
 .modal-close:hover{background:#d1d5db;transform:none;}
 .btn-ghost{background:#e5e7eb;color:#374151;}
 .btn-danger{background:#d13438;}
-label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
+label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;min-width:0;overflow-wrap:anywhere;}
+label.inline input[type=checkbox]{flex:0 0 16px;margin:0;padding:0;}
 #modalPwd label.inline{justify-content:flex-start;cursor:pointer;}
 #modalPwd input[type=radio]{width:16px;height:16px;flex:0 0 16px;margin:0;padding:0;accent-color:var(--primary);}
 #modalPwd input[type=radio]:focus{box-shadow:none;outline:2px solid var(--primary);outline-offset:2px;}
@@ -695,7 +698,7 @@ label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
 .toolbar>.search-box{margin-left:4px;}
 .search-box input.input-compact{width:220px;flex:0 0 220px;}
 .search-box button{width:auto;flex:0 0 auto;}
-.invite-actions{display:flex;align-items:center;gap:8px;white-space:nowrap;}
+.invite-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
 .invite-actions button{width:auto;padding:8px 10px;font-size:12px;box-shadow:0 3px 8px rgba(0,0,0,0.1);}
 .invite-table .invite-center{text-align:center;}
 .invite-table .invite-actions-cell{text-align:right;}
@@ -723,12 +726,13 @@ label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
 .globals-search-box{border-left:1px solid #e5e7eb;padding-left:12px;}
 .invite-sort-select{max-width:180px;}
 .invite-gen-numbers{display:flex;gap:12px;margin:12px 0;}
-.invite-gen-numbers label{flex:1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#374151;}
+.invite-gen-numbers label{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#374151;}
+.invite-gen-numbers input{margin-top:auto;}
 .invite-gen-numbers small{font-size:11px;font-weight:400;color:#6b7280;}
 .invite-scope-group{display:flex;align-items:flex-start;gap:12px;margin:8px 0;}
-.invite-scope-title{min-width:120px;padding-top:6px;font-size:13px;color:#374151;}
-.invite-scope-options{display:flex;flex:1;gap:6px 12px;flex-wrap:wrap;}
-.invite-scope-options label.inline{margin:0;white-space:nowrap;}
+.invite-scope-title{flex:0 0 120px;min-width:0;padding-top:6px;font-size:13px;color:#374151;overflow-wrap:anywhere;}
+.invite-scope-options{display:flex;flex:1;min-width:0;gap:6px 12px;flex-wrap:wrap;}
+.invite-scope-options label.inline{margin:0;max-width:100%;white-space:normal;}
 
 /* -------- Responsive (mobile) -------- */
 @media (max-width: 720px){
@@ -768,10 +772,16 @@ label.inline{display:flex;align-items:center;gap:8px;margin:6px 0;}
 /* Responsive tables -> stack rows into cards */
 @media (max-width: 720px){
   .table-wrap{overflow-x:visible;}
-  .table{border-spacing:0 12px;}
+  .table{display:block;border-spacing:0 12px;}
+  .table tbody{display:block;width:100%;}
   .table thead{display:none;}
-  .table tr{display:block;background:#fff;border-radius:14px;box-shadow:0 1px 6px rgba(0,0,0,0.08);overflow:hidden;}
+  .table tr{display:block;margin-bottom:12px;background:#fff;border-radius:14px;box-shadow:0 1px 6px rgba(0,0,0,0.08);overflow:hidden;}
   .table td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;width:100%;background:transparent;box-shadow:none;border-radius:0;padding:10px 14px;word-break:break-word;}
+  .table td:nth-child(n){width:100%;white-space:normal;}
+  .table td input[type=checkbox]{flex:0 0 16px;margin:0;padding:0;}
+  .table td>*{min-width:0;max-width:100%;}
+  .globals-table .globals-actions{flex-wrap:wrap;justify-content:flex-start;}
+  .globals-table .globals-actions button{width:auto;}
   .table td:not(:last-child){border-bottom:1px solid #f3f4f6;}
   .table td::before{content:attr(data-label);font-weight:800;color:#6b7280;font-size:12px;min-width:92px;}
   .table td:first-child{justify-content:flex-start;}
@@ -1916,11 +1926,11 @@ function renderSettingsPage(adminPath, cfg) {
       <option value="none" ${cfg.skuDisplayMode === 'none' ? 'selected' : ''}>隐藏数量仅显示订阅名</option>
     </select>
     </div>
-    <div class="invite-control-group">
+  <div class="row">
     <span class="label">邀请码前缀（选填）</span>
     <input id="sInvitePrefix" value="${cfg.inviteCodePrefix || ''}" placeholder="例如：CF-M365-" style="max-width:200px;">
-    <span style="color:#6b7280;font-size:12px;margin-left:8px;">生成邀请码时自动添加前缀，例如：CF-M365-Hk7m9XpN</span>
-    </div>
+    <span style="color:#6b7280;font-size:12px;display:block;margin-top:4px;">生成邀请码时自动添加前缀，例如：CF-M365-Hk7m9XpN</span>
+  </div>
   <div class="row" style="margin-top:8px;"><label class="inline"><input type="checkbox" id="sFooterOn" ${cfg.customFooter?.enabled ? 'checked' : ''}> 启用注册页底部自定义内容</label></div>
   <div class="row" style="margin-top:8px;">
     <span class="label">自定义内容 (支持普通文本与 HTML 标签，如 &lt;a&gt;)</span>
